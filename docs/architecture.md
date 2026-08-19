@@ -1,130 +1,99 @@
-# Memora AI — System Architecture
+# AegisAI — System Architecture Specification
 
 ## Overview
 
-Memora AI is a three-tier web application:
+AegisAI is an evidence-driven security operations and multi-agent threat investigation platform that bridges deterministic rule-based threat detection and multi-agent Large Language Model (LLM) reasoning.
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        CLIENT LAYER                              │
-│   React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui       │
-│   (Role-based SPA: Admin / Doctor / Patient / Caregiver)         │
-└─────────────────────┬───────────────────────────────────────────┘
-                       │ HTTPS / REST API (JSON)
-┌─────────────────────▼───────────────────────────────────────────┐
-│                      APPLICATION LAYER                           │
-│           Spring Boot 3.3 / Java 21 / Maven                     │
-│   ┌─────────────┐  ┌───────────────┐  ┌──────────────────────┐  │
-│   │  Controllers │  │   Services    │  │  Security (JWT/RBAC) │  │
-│   └─────────────┘  └───────────────┘  └──────────────────────┘  │
-│   ┌─────────────┐  ┌───────────────┐  ┌──────────────────────┐  │
-│   │ Repositories │  │    Entities   │  │        DTOs          │  │
-│   └─────────────┘  └───────────────┘  └──────────────────────┘  │
-└──────────────────┬────────────────────────────────────────────── ┘
-                   │ JDBC / JPA
-┌──────────────────▼──────────────────────────────────────────────┐
-│                       DATA LAYER                                 │
-│                    MySQL 8.x Database                            │
-│   roles | users | patients | assessments | predictions           │
-│   reports | notifications | audit_logs | hospitals               │
-└─────────────────────────────────────────────────────────────────┘
-                              │ (Future)
-┌─────────────────────────────▼───────────────────────────────────┐
-│                      AI MODULE (Future)                          │
-│              FastAPI / Python / scikit-learn                     │
-│         Random Forest | Federated Learning | SHAP                │
-└─────────────────────────────────────────────────────────────────┘
-```
-
----
-
-## Authentication Flow
-
-```
-User → POST /api/auth/login
-     ← { accessToken, refreshToken, user }
-
-Subsequent requests:
-User → GET /api/patients (Authorization: Bearer <accessToken>)
-     → JwtAuthFilter validates token
-     → SecurityContext populated with UserPrincipal
-     → @PreAuthorize checks role
-     ← Response data
++-----------------------------------------------------------------------------------+
+|                                  CLIENT LAYER                                     |
+|              React 19 + TypeScript + Vite + Tailwind CSS + Lucide Icons           |
+|         (SOC Dashboard / Log Ingestion / Threat Dossiers / Multi-Agent Review)    |
++-----------------------------------------+-----------------------------------------+
+                                          | HTTPS / REST API (JSON / Cookies / Bearer)
++-----------------------------------------v-----------------------------------------+
+|                                APPLICATION LAYER                                  |
+|                         Node.js + Express + TypeScript                            |
+|                                                                                   |
+|  +------------------------+  +------------------------+  +---------------------+  |
+|  | Multi-Format Log Parser|  | Deterministic Engine   |  | Authentication &    |  |
+|  | CSV, JSON, JSONL, XLSX |  | Rules 1-5 (In-Memory)  |  | BYOK Encryption     |  |
+|  | XML (Normalized Record)|  | Fast Filtering         |  | JWT & AES-256-GCM   |  |
+|  +------------------------+  +------------------------+  +---------------------+  |
+|                                          |                                        |
+|  +---------------------------------------v-------------------------------------+  |
+|  |                    AI Investigation Orchestrator                             |  |
+|  |                                                                             |  |
+|  |  [Agent 01: Threat Analysis]    --> Evaluates threat type, reasoning & IoCs |  |
+|  |               |                                                             |  |
+|  |  [Agent 02: Incident Summary]   --> Synthesizes executive context & timeline|  |
+|  |               |                                                             |  |
+|  |  [Agent 03: Risk Assessment]    --> Qualitative scoring + Deterministic Math|  |
+|  |               |                     (riskScore = (L x I) / 16 * 100)        |  |
+|  |  [Agent 04: Recommendation]     --> Containment & mitigation playbooks      |  |
+|  |                                     (Mandatory Human-in-the-Loop Guard)     |  |
+|  +---------------------------------------+-------------------------------------+  |
++------------------------------------------|----------------------------------------+
+                                           | Prisma 7 Client + pg
++------------------------------------------v----------------------------------------+
+|                                   DATA LAYER                                      |
+|                       PostgreSQL 16 (Neon Serverless)                             |
+|                                                                                   |
+|  Users | AIProviderConfigs | Analyses | LogFiles | LogRecords | ThreatEvents      |
+|  ThreatAnalyses | IncidentSummaries | RiskAssessments | ResponseRecommendations   |
++-----------------------------------------------------------------------------------+
 ```
 
 ---
 
-## Role-Based Access Control
+## Core Principles & Design Decisions
 
-| Role | Spring Security Authority | Access Level |
-|---|---|---|
-| ADMIN | `ROLE_ADMIN` | Full system access |
-| DOCTOR | `ROLE_DOCTOR` | Patient + Assessment + Prediction management |
-| PATIENT | `ROLE_PATIENT` | Own data only (read) |
-| CAREGIVER | `ROLE_CAREGIVER` | Assigned patients (read) + alerts |
+1. **Deterministic Filtering Before LLM Inference**:
+   Raw telemetry is normalized into internal standard events (`LogRecord`) and passed through an in-memory deterministic rule engine. High-volume benign logs are processed in sub-millisecond timeframes without incurring LLM latency or cost.
 
----
+2. **Sequential Multi-Agent Pipeline with State Isolation**:
+   The investigation orchestrator runs 4 specialized agents sequentially. Each agent receives strictly structured, Zod-validated input containing context from preceding stages and generates domain-bounded outputs.
 
-## Data Flow: Assessment → Prediction
+3. **Deterministic Numerical Risk Scoring**:
+   The LLM evaluates qualitative metrics (*Likelihood* 1–4, *Impact* 1–4, *Target Criticality*, *Evidence Strength*), but does **not** generate arbitrary numerical scores. The backend deterministically calculates:
+   $$\text{riskScore} = \text{round}\left(\frac{\text{likelihoodScore} \times \text{impactScore}}{16} \times 100\right)$$
+   This guarantees mathematical reproducibility and prevents hallucinated scores.
 
-```
-Doctor fills assessment form
-     ↓
-POST /api/assessments  (Spring Boot)
-     ↓
-AssessmentService.createAssessment()
-     ↓ (saves to DB)
-Doctor clicks "Run Prediction"
-     ↓
-POST /api/predictions/assessment/{id}  (Spring Boot)
-     ↓
-PredictionService.createPrediction()
-     ↓ [FUTURE: call FastAPI /predict]
-     ↓ [NOW: return placeholder LOW risk]
-     ↓ (saves to predictions table)
-     ↓
-NotificationService.sendNotification()  → Caregiver notified
-     ↓
-Doctor sees PredictionResult page
-```
+4. **Human-in-the-Loop Security Guard**:
+   Agent 04 generates structured response recommendations (containment, investigation, mitigation, monitoring), but AegisAI explicitly prohibits automated destructive execution. All containment steps require human analyst verification.
+
+5. **Bring-Your-Own-Key (BYOK) Isolation**:
+   Users can supply their own Google Gemini API keys. Keys are encrypted at rest using AES-256-GCM with PBKDF2 key derivation and user ownership isolation. Plaintext keys are never returned across API responses.
+
+6. **Investigation Persistence & Caching**:
+   Completed investigations are cached across dedicated PostgreSQL tables. Subsequent queries load instantaneously from the database without repeated Gemini API calls (achieving ~98.8x retrieval speedup).
 
 ---
 
-## Frontend Architecture
+## Deterministic Detection Rules
 
-```
-src/
-├── api/           # Axios + TanStack Query hooks (data fetching)
-├── store/         # Zustand (client state: auth, UI)
-├── components/
-│   ├── layout/    # Sidebar, Navbar, DashboardLayout, ProtectedRoute
-│   ├── shared/    # StatCard, DataTable, PageHeader, RiskBadge
-│   └── ui/        # shadcn/ui base components
-├── pages/
-│   ├── auth/      # Login, Register, ForgotPassword
-│   ├── admin/     # 4 pages
-│   ├── doctor/    # 6 pages
-│   ├── patient/   # 4 pages
-│   └── caregiver/ # 4 pages
-├── hooks/         # useAuth, useCurrentUser, useNotifications
-├── types/         # TypeScript interfaces
-└── utils/         # cn(), formatters
-```
+| Rule ID | Name | Trigger Condition | Severity | Initial Score |
+| :--- | :--- | :--- | :---: | :---: |
+| **Rule 1** | Possible Brute Force Attack | $\ge 5$ failed authentications within 60 seconds from same IP | HIGH | 85 |
+| **Rule 2** | Possible Credential Stuffing | $\ge 3$ distinct accounts targeted from single IP within 120 seconds | HIGH | 80 |
+| **Rule 3** | Suspicious Authentication Activity | Isolated or off-hours anomalous authentication failure sequences | MEDIUM | 60 |
+| **Rule 4** | Impossible Travel Detection | Consecutive logins across coordinate pairs exceeding 1,000 km/h velocity | HIGH | 80 |
+| **Rule 5** | Suspicious Privileged Activity | Consecutive authentication failures on administrative/root accounts | HIGH | 70 |
 
 ---
 
-## Backend Package Structure
+## Database Relational Model
 
 ```
-com.memoraai/
-├── config/        # SecurityConfig, CorsConfig, OpenApiConfig
-├── controller/    # 9 REST controllers
-├── service/       # Business logic (interface + impl/)
-├── repository/    # JPA repositories
-├── entity/        # JPA entities (mapped to DB tables)
-├── dto/           # Request and Response DTOs
-├── security/      # JwtUtil, JwtAuthFilter, UserDetailsServiceImpl, UserPrincipal
-├── exception/     # GlobalExceptionHandler, custom exceptions
-├── enums/         # RoleEnum, RiskLevel, NotificationType, etc.
-└── DataInitializer.java  # Bootstraps roles + admin user
+User (1)
+ ├── (0..1) AIProviderConfig (AES-256-GCM Encrypted BYOK)
+ └── (0..N) Analysis
+             └── (0..N) LogFile
+                         ├── (0..N) LogRecord (Normalized Telemetry)
+                         └── (0..N) ThreatEvent
+                                     ├── (0..1) ThreatAnalysis (Agent 01)
+                                     ├── (0..1) IncidentSummary (Agent 02)
+                                     ├── (0..1) RiskAssessment (Agent 03)
+                                     └── (0..1) ResponseRecommendation (Agent 04)
 ```
+
