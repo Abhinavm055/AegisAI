@@ -440,9 +440,12 @@ AegisAI/
 │   │   ├── pages/                            # SPA Views (Dashboard, ThreatDetails, Profile, etc.)
 │   │   ├── App.tsx                           # Root application & routing
 │   │   └── main.tsx                          # Frontend entry point
+│   ├── .env.example                          # Frontend configuration template
 │   ├── package.json                          # Frontend dependencies
+│   ├── vercel.json                           # Vercel SPA routing configuration
 │   └── vite.config.ts                        # Vite configuration
 ├── docker-compose.yml                        # Multi-container Docker configuration
+├── render.yaml                               # Render Web Service Blueprint
 ├── .gitignore                                # Git ignore specification
 └── README.md                                 # Master repository README
 ```
@@ -493,7 +496,88 @@ The frontend interface will be accessible at `http://localhost:5174` (or `http:/
 
 ---
 
-## 20. API Endpoint Overview
+## 20. Production Deployment Guide (Render + Vercel + Neon)
+
+AegisAI is engineered for zero-friction cloud deployment across a serverless production topology:
+
+```
++───────────────────────────+         HTTPS / API         +───────────────────────────+
+│      Vercel (Frontend)    │ ──────────────────────────> │   Render (Web Service)    │
+│  React 19 + TypeScript    │ <────────────────────────── │   Node.js + Express API   │
+│  (Root: frontend)         │         CORS Guard          │   (Root: backend)         │
++───────────────────────────+                             +─────────────┬─────────────+
+                                                                        │
+                                      ┌─────────────────────────────────┴─────────────────────────────────┐
+                                      │                                                                   │
+                                      v                                                                   v
+                        +───────────────────────────+                                       +───────────────────────────+
+                        │      Neon PostgreSQL      │                                       │     Google Gemini API     │
+                        │  Serverless Relational DB │                                       │  System Fallback + BYOK   │
+                        │  (Prisma 7 + Pooler)      │                                       │  (AES-256-GCM Encrypted)  │
+                        +───────────────────────────+                                       +───────────────────────────+
+```
+
+### Step 1: Database Setup (Neon PostgreSQL)
+1. Create a serverless PostgreSQL project at [Neon](https://neon.tech).
+2. Copy the pooled connection string (with `?sslmode=require`).
+3. Push database schema:
+   ```bash
+   cd backend
+   DATABASE_URL="your-neon-connection-string" npx prisma db push
+   ```
+
+### Step 2: Backend Deployment (Render Web Service)
+1. In [Render Dashboard](https://dashboard.render.com), click **New** → **Web Service** (or use Blueprint with `render.yaml`).
+2. Connect your `AegisAI` GitHub repository.
+3. Configure the service:
+   - **Root Directory**: `backend`
+   - **Environment**: `Node`
+   - **Build Command**: `npm install && npx prisma generate && npm run build`
+   - **Start Command**: `npm start`
+4. Set Environment Variables in Render:
+   | Variable | Description | Example / Note |
+   | :--- | :--- | :--- |
+   | `DATABASE_URL` | Neon PostgreSQL connection string | `postgresql://user:pass@host/db?sslmode=require` |
+   | `PORT` | Web service listening port | `10000` (Render sets this automatically) |
+   | `NODE_ENV` | Environment mode | `production` |
+   | `FRONTEND_URL` | Allowed Vercel frontend URL(s) | `https://your-aegis-app.vercel.app` (comma-separated if multiple) |
+   | `JWT_SECRET` | Secret for signing auth tokens | 32+ character random secret string |
+   | `AI_PROVIDER` | AI provider identifier | `gemini` |
+   | `GEMINI_API_KEY` | System Gemini API key fallback | Google AI Studio API key |
+   | `GEMINI_MODEL` | Default Gemini model | `gemini-2.0-flash-lite` |
+   | `AI_KEY_ENCRYPTION_SECRET` | 32-byte secret for BYOK encryption | 32-byte hex/random string |
+5. Deploy and verify health:
+   ```bash
+   curl https://your-render-backend.onrender.com/api/health
+   # Expected: {"success":true,"status":"healthy","database":"CONNECTED",...}
+   ```
+
+### Step 3: Frontend Deployment (Vercel)
+1. In [Vercel Dashboard](https://vercel.com), click **Add New** → **Project** and select `AegisAI`.
+2. Configure settings:
+   - **Framework Preset**: `Vite`
+   - **Root Directory**: `frontend`
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+3. Add Environment Variable:
+   | Variable | Description | Example |
+   | :--- | :--- | :--- |
+   | `VITE_API_BASE_URL` | Render backend Web Service URL | `https://your-render-backend.onrender.com` |
+4. Deploy. Vercel will build the frontend and serve it globally with SPA route fallback handled by [`frontend/vercel.json`](frontend/vercel.json).
+
+### Step 4: Link Frontend & Backend CORS
+1. Copy your assigned Vercel URL (e.g. `https://aegis-ai.vercel.app`).
+2. Go to **Render Dashboard** → Backend Service → **Environment Variables**.
+3. Set `FRONTEND_URL` to your Vercel URL (`https://aegis-ai.vercel.app`).
+4. Trigger a redeploy on Render so CORS accepts requests from your Vercel domain.
+
+### Important Production Notes:
+- **File Upload Storage**: Physical files uploaded via `/api/logs/upload` are parsed in memory / temporary disk storage and their normalized records are persisted in Neon PostgreSQL. Ephemeral container restarts do not impact investigation history or threat records stored in the database.
+- **BYOK Isolation**: Analysts can supply their personal Gemini API key in Profile settings. Keys are encrypted at rest with AES-256-GCM and decrypted exclusively in memory during investigation workflows.
+
+---
+
+## 21. API Endpoint Overview
 
 All endpoints are prefixed with `/api`. For detailed request/response schemas, see [`docs/api-reference.md`](docs/api-reference.md).
 
@@ -531,7 +615,7 @@ All endpoints are prefixed with `/api`. For detailed request/response schemas, s
 
 ---
 
-## 21. Research Reproducibility & Validation
+## 22. Research Reproducibility & Validation
 
 The codebase includes standalone test and validation scripts to ensure full research reproducibility:
 
@@ -546,7 +630,7 @@ The codebase includes standalone test and validation scripts to ensure full rese
 
 ---
 
-## 22. Responsible AI & Operational Safety
+## 23. Responsible AI & Operational Safety
 
 AegisAI adheres strictly to responsible AI principles in cybersecurity:
 
@@ -561,7 +645,7 @@ AegisAI adheres strictly to responsible AI principles in cybersecurity:
 
 ---
 
-## 23. Future Work
+## 24. Future Work
 
 Planned research and engineering extensions:
 
@@ -574,7 +658,7 @@ Planned research and engineering extensions:
 
 ---
 
-## 24. Current Implementation Status
+## 25. Current Implementation Status
 
 - [x] User registration, login, and JWT session authentication
 - [x] User-level resource ownership isolation
@@ -598,7 +682,7 @@ Planned research and engineering extensions:
 
 ---
 
-## 25. Core Project Principle
+## 26. Core Project Principle
 
 > **"Detect deterministically. Investigate intelligently. Decide with evidence."**
 
@@ -606,7 +690,7 @@ AegisAI aims to drastically accelerate the incident investigation workflow for c
 
 ---
 
-## 26. Documentation Links
+## 27. Documentation Links
 
 For further technical details, explore the repository documentation:
 - [Setup & Installation Guide](docs/setup-guide.md)
@@ -619,7 +703,8 @@ For further technical details, explore the repository documentation:
 
 ---
 
-## 27. Disclaimer
+## 28. Disclaimer
 
 AegisAI is a research and educational cybersecurity analysis platform. It is not intended to operate as a standalone replacement for an enterprise Security Operations Center (SOC), Security Information and Event Management (SIEM), Endpoint Detection and Response (EDR), or professional incident response team without appropriate validation, organizational tailoring, and security oversight.
+
 

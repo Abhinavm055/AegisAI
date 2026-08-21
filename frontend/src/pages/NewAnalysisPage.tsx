@@ -52,7 +52,7 @@ export const NewAnalysisPage: React.FC = () => {
     setUploadProgress(0);
     setError(null);
     try {
-      const res = await uploadLogFile(file, (p) => setUploadProgress(p));
+      const res = await uploadLogFile(file, (p: number) => setUploadProgress(p));
       // Run deterministic threat detection immediately on the uploaded file
       if (res.file?.id) {
         try {

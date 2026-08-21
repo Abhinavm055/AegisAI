@@ -24,7 +24,9 @@ import type {
 } from '../types';
 
 export const BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:5000';
+  ((import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+   (import.meta.env.VITE_API_URL as string | undefined) ||
+   'http://localhost:5000').replace(/\/+$/, '');
 
 const TOKEN_KEY = 'aegis_auth_token';
 
@@ -198,9 +200,12 @@ export async function deleteAnalysis(id: string): Promise<{ success: boolean; me
  */
 export function uploadLogFile(
   file: File,
-  analysisId?: string,
-  onProgress?: (pct: number) => void
+  analysisIdOrProgress?: string | ((pct: number) => void),
+  onProgressCallback?: (pct: number) => void
 ): Promise<UploadResult> {
+  const analysisId = typeof analysisIdOrProgress === 'string' ? analysisIdOrProgress : undefined;
+  const onProgress = typeof analysisIdOrProgress === 'function' ? analysisIdOrProgress : onProgressCallback;
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const fd  = new FormData();

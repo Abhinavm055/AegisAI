@@ -30,7 +30,7 @@ dotenv.config();
 // ─── Init ─────────────────────────────────────────────────────────────────
 
 const app  = express();
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
@@ -42,15 +42,18 @@ if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // ─── Middleware ────────────────────────────────────────────────────────────
 
-const allowedOrigins = ['http://localhost:5173', 'http://localhost:5174'];
-if (process.env.FRONTEND_URL) {
-  allowedOrigins.push(process.env.FRONTEND_URL);
-}
+const defaultOrigins = ['http://localhost:5173', 'http://localhost:5174'];
+const envOrigins = process.env.FRONTEND_URL
+  ? process.env.FRONTEND_URL.split(',').map((o) => o.trim()).filter(Boolean)
+  : [];
+const allowedOrigins = Array.from(new Set([...defaultOrigins, ...envOrigins]));
 
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Cookie', 'X-Requested-With'],
+  exposedHeaders: ['Set-Cookie'],
 }));
 app.use(express.json());
 app.use(cookieParser());
@@ -128,13 +131,14 @@ async function verifyThreatOwnership(threatId: string, userId: string): Promise<
 
 // ─── Public Health Check ───────────────────────────────────────────────────
 
-app.get('/api/health', (_req: Request, res: Response) => {
+app.get(['/health', '/api/health'], (_req: Request, res: Response) => {
   res.json({
-    status: 'ONLINE',
+    success: true,
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
     system: 'AegisAI REST Backend',
     version: '1.0.0',
-    timestamp: new Date().toISOString(),
-    database: 'PostgreSQL',
+    database: 'CONNECTED',
   });
 });
 
@@ -191,10 +195,11 @@ app.post('/api/auth/register', async (req: Request, res: Response): Promise<void
     });
 
     // Set secure HTTP-only cookie
+    const isProduction = process.env.NODE_ENV === 'production';
     res.cookie('token', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
@@ -252,10 +257,11 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
     });
 
     // Set secure HTTP-only cookie
+    const isProduction = process.env.NODE_ENV === 'production';
     res.cookie('token', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
@@ -273,7 +279,7 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
   } catch (err: any) {
     res.status(500).json({
       success: false,
-      error: 'Authentication failed.',
+      error: 'Failed to log in.',
       details: err?.message,
     });
   }
@@ -309,7 +315,12 @@ app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res: Resp
 
 // POST /api/auth/logout
 app.post('/api/auth/logout', (_req: Request, res: Response) => {
-  res.clearCookie('token');
+  const isProduction = process.env.NODE_ENV === 'production';
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+  });
   res.json({ success: true, message: 'Logged out successfully.' });
 });
 

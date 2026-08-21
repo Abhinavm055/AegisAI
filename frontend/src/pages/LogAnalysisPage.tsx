@@ -67,7 +67,7 @@ export const LogAnalysisPage: React.FC = () => {
     setResult(null);
 
     try {
-      const res = await uploadLogFile(file, (pct) => {
+      const res = await uploadLogFile(file, (pct: number) => {
         setProgress(pct);
         if (pct === 100) setPhase('processing');
       });
