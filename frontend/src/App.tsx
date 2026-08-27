@@ -81,7 +81,9 @@ const AppContent: React.FC = () => {
             <Route path="/dashboard"         element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/analyses"          element={<ProtectedRoute><AnalysesPage /></ProtectedRoute>} />
             <Route path="/analyses/new"      element={<ProtectedRoute><NewAnalysisPage /></ProtectedRoute>} />
+            <Route path="/analyses/:id"      element={<ProtectedRoute><ThreatDetailsPage /></ProtectedRoute>} />
             <Route path="/threats"           element={<ProtectedRoute><ThreatDetailsPage /></ProtectedRoute>} />
+            <Route path="/threats/:id"       element={<ProtectedRoute><ThreatDetailsPage /></ProtectedRoute>} />
             <Route path="/agents"            element={<ProtectedRoute><MultiAgentsPage /></ProtectedRoute>} />
             <Route path="/incident-response" element={<ProtectedRoute><IncidentResponsePage /></ProtectedRoute>} />
             <Route path="/architecture"      element={<ArchitecturePage />} />

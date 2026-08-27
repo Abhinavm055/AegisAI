@@ -585,6 +585,20 @@ app.get('/api/analyses', requireAuth, async (req: AuthenticatedRequest, res: Res
         severity: totalThreats > 0 ? (hasHighThreat ? 'HIGH' : 'MEDIUM') : null,
         createdAt: a.createdAt,
         updatedAt: a.updatedAt,
+        logFiles: a.logFiles.map((f) => ({
+          id: f.id,
+          analysisId: f.analysisId,
+          originalName: f.originalName,
+          fileName: f.fileName,
+          fileSize: f.fileSize,
+          logType: f.logType,
+          totalLines: f.totalLines,
+          parsedRecords: f.parsedRecords,
+          errorCount: f.errorCount,
+          status: f.status,
+          uploadedAt: f.uploadedAt,
+          threatCount: f.threatEvents.length,
+        })),
       };
     });
 
@@ -640,6 +654,9 @@ app.delete('/api/analyses/:id', requireAuth, async (req: AuthenticatedRequest, r
         id: req.params.id,
         userId: req.user!.id,
       },
+      include: {
+        logFiles: true,
+      },
     });
 
     if (!analysis) {
@@ -647,10 +664,24 @@ app.delete('/api/analyses/:id', requireAuth, async (req: AuthenticatedRequest, r
       return;
     }
 
+    // Safely remove associated physical files from uploads directory
+    if (analysis.logFiles && analysis.logFiles.length > 0) {
+      for (const logFile of analysis.logFiles) {
+        try {
+          const filePath = path.join(UPLOAD_DIR, logFile.fileName);
+          if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+          }
+        } catch (fileErr) {
+          console.warn(`[Delete] Could not remove physical file ${logFile.fileName}:`, fileErr);
+        }
+      }
+    }
+
     await prisma.analysis.delete({ where: { id: req.params.id } });
-    res.json({ success: true, message: 'Analysis deleted successfully.' });
+    res.json({ success: true, message: 'Analysis and all associated data deleted successfully.' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: 'Failed to delete analysis.' });
+    res.status(500).json({ success: false, error: 'Failed to delete analysis.', details: err?.message });
   }
 });
 
@@ -922,7 +953,7 @@ app.get('/api/logs', optionalAuth, async (req: AuthenticatedRequest, res: Respon
 app.get('/api/logs/:id', optionalAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const file = await prisma.logFile.findUnique({
     where: { id: req.params.id },
-    include: { analysis: true },
+    include: { analysis: true, threatEvents: true },
   });
 
   if (!file) {
@@ -994,22 +1025,42 @@ app.get('/api/logs/:id/records', optionalAuth, async (req: AuthenticatedRequest,
 });
 
 // ── DELETE /api/logs/:id ───────────────────────────────────────────────────
-app.delete('/api/logs/:id', optionalAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const file = await prisma.logFile.findUnique({
-    where: { id: req.params.id },
-    include: { analysis: true },
-  });
+app.delete('/api/logs/:id', requireAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const file = await prisma.logFile.findUnique({
+      where: { id: req.params.id },
+      include: { analysis: true },
+    });
 
-  if (!file || (req.user && file.analysis && file.analysis.userId !== req.user.id)) {
-    res.status(404).json({ success: false, error: 'Log file not found.' });
-    return;
+    if (!file || (file.analysis && file.analysis.userId !== req.user!.id)) {
+      res.status(404).json({ success: false, error: 'Log file not found.' });
+      return;
+    }
+
+    const filePath = path.join(UPLOAD_DIR, file.fileName);
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch (fileErr) {
+      console.warn(`[Delete] Could not remove physical file ${file.fileName}:`, fileErr);
+    }
+
+    // If this log file is part of an analysis workspace, check if it's the sole file
+    if (file.analysisId) {
+      const siblingCount = await prisma.logFile.count({
+        where: { analysisId: file.analysisId, NOT: { id: file.id } },
+      });
+      if (siblingCount === 0) {
+        await prisma.analysis.delete({ where: { id: file.analysisId } });
+        res.json({ success: true, message: 'Log file and associated analysis workspace deleted successfully.' });
+        return;
+      }
+    }
+
+    await prisma.logFile.delete({ where: { id: req.params.id } });
+    res.json({ success: true, message: 'Log file deleted successfully.' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'Failed to delete log file.', details: err?.message });
   }
-
-  const filePath = path.join(UPLOAD_DIR, file.fileName);
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-
-  await prisma.logFile.delete({ where: { id: req.params.id } });
-  res.json({ success: true, message: 'Log file deleted.' });
 });
 
 // ──────────────────────────────────────────────────────────────────────────

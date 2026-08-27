@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, Loader2, RefreshCw, ShieldCheck, ChevronDown, ChevronUp, AlertCircle, Plus
 } from 'lucide-react';
@@ -22,6 +22,9 @@ function severityBadgeClass(s: string) {
 
 export const IncidentResponsePage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlThreatId = searchParams.get('threatId');
+
   const [threats,        setThreats]        = useState<ThreatEvent[]>([]);
   const [selectedId,     setSelectedId]     = useState<string | null>(null);
   const [analysis,       setAnalysis]       = useState<ThreatAnalysis | null>(null);
@@ -46,7 +49,9 @@ export const IncidentResponsePage: React.FC = () => {
       const threatRes = await getThreats();
       setThreats(threatRes.data);
       if (threatRes.data.length > 0) {
-        const id = threatRes.data[0].id;
+        const id = (urlThreatId && threatRes.data.some(t => t.id === urlThreatId))
+          ? urlThreatId
+          : threatRes.data[0].id;
         setSelectedId(id);
         await loadIncidentDetails(id);
       }
@@ -55,7 +60,7 @@ export const IncidentResponsePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [urlThreatId]);
 
   const loadIncidentDetails = async (id: string) => {
     setDetailLoading(true);

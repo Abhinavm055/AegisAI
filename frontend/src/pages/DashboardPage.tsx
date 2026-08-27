@@ -2,10 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Upload, Loader2, AlertCircle,
-  RefreshCw, ShieldAlert, ArrowRight, Plus
+  RefreshCw, ShieldAlert, ArrowRight, Plus, Trash2, ShieldCheck
 } from 'lucide-react';
 import type { LogFile, DashboardStats, ThreatEvent } from '../types';
-import { getLogFiles, getDashboardStats, getThreats } from '../lib/api';
+import { getLogFiles, getDashboardStats, getThreats, deleteLogFile } from '../lib/api';
+import { DeleteConfirmModal } from '../components/ui/DeleteConfirmModal';
 
 function timeAgo(iso: string) {
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -15,16 +16,6 @@ function timeAgo(iso: string) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-function severityBadgeClass(severity: string): string {
-  switch (severity) {
-    case 'CRITICAL': return 'badge-danger';
-    case 'HIGH':     return 'badge-danger';
-    case 'MEDIUM':   return 'badge-warning';
-    case 'LOW':      return 'badge-low';
-    default:         return 'badge-neutral';
-  }
-}
-
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [files,   setFiles]   = useState<LogFile[]>([]);
@@ -32,6 +23,11 @@ export const DashboardPage: React.FC = () => {
   const [stats,   setStats]   = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
+
+  // Deletion modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [itemToDelete,    setItemToDelete]    = useState<LogFile | null>(null);
+  const [isDeleting,      setIsDeleting]      = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,15 +50,42 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  const totalAnalyses = files.length;
-  const totalFiles    = files.length;
-  const totalThreats  = stats?.totalThreats ?? threats.length;
-  // AI investigations = distinct threats that have been through AI pipeline
-  // We use threats.length as a reasonable proxy since each threat can be investigated
-  const totalAIInvestigations = threats.length;
+  const handleDelete = async () => {
+    if (!itemToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteLogFile(itemToDelete.id);
+      setFiles(prev => prev.filter(f => f.id !== itemToDelete.id));
+      setThreats(prev => prev.filter(t => t.fileId !== itemToDelete.id));
+      setItemToDelete(null);
+      setDeleteModalOpen(false);
+    } catch (err: any) {
+      setError(err?.message ?? 'Failed to delete file.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const totalFiles = files.length;
 
   return (
     <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 36, paddingBottom: 64 }}>
+
+      {/* Delete Confirmation Modal */}
+      <DeleteConfirmModal
+        isOpen={deleteModalOpen}
+        title="Delete Analysis?"
+        itemName={itemToDelete?.originalName}
+        message="This will permanently remove this analysis and its associated investigation data."
+        isDeleting={isDeleting}
+        onConfirm={handleDelete}
+        onCancel={() => {
+          if (!isDeleting) {
+            setDeleteModalOpen(false);
+            setItemToDelete(null);
+          }
+        }}
+      />
 
       {/* Top Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingBottom: 20, borderBottom: '1px solid var(--border)', flexWrap: 'wrap', gap: 16 }}>
@@ -140,7 +163,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Open Analyses List (No boxes, no subheadings) */}
+      {/* Main Open Analyses List */}
       {!loading && !error && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {files.length === 0 ? (
@@ -166,8 +189,6 @@ export const DashboardPage: React.FC = () => {
                   : 0;
 
                 // Good score vs Bad score
-                // If has threats: bad score out of 100 (in red)
-                // If clean: good health score 100/100 (in green)
                 const isBad = hasThreats || maxRisk >= 50;
                 const displayScore = isBad ? maxRisk : 100;
 
@@ -215,7 +236,8 @@ export const DashboardPage: React.FC = () => {
                             {fileThreats.length} {fileThreats.length === 1 ? 'THREAT' : 'THREATS'} DETECTED
                           </span>
                         ) : (
-                          <span className="badge badge-low" style={{ color: '#22C55E', borderColor: 'rgba(34, 197, 94, 0.3)', background: 'rgba(34, 197, 94, 0.08)' }}>
+                          <span className="badge badge-low" style={{ color: '#22C55E', borderColor: 'rgba(34, 197, 94, 0.3)', background: 'rgba(34, 197, 94, 0.08)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <ShieldCheck size={11} />
                             CLEAN · NO THREATS
                           </span>
                         )}
@@ -240,7 +262,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
 
                     {/* Right Score & Action */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexShrink: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexShrink: 0 }}>
                       {/* Score Indicator */}
                       <div style={{ textAlign: 'right' }}>
                         <span
@@ -281,21 +303,56 @@ export const DashboardPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Action Button */}
-                      <button
-                        className="btn-secondary"
-                        onClick={() => navigate('/threats')}
-                        style={{
-                          fontSize: 13,
-                          padding: '7px 16px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          flexShrink: 0,
-                        }}
-                      >
-                        Open <ArrowRight size={13} />
-                      </button>
+                      {/* Action Buttons */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <button
+                          className="btn-secondary"
+                          onClick={() => navigate(`/threats?fileId=${f.id}`)}
+                          style={{
+                            fontSize: 13,
+                            padding: '7px 16px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexShrink: 0,
+                          }}
+                        >
+                          Open <ArrowRight size={13} />
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            setItemToDelete(f);
+                            setDeleteModalOpen(true);
+                          }}
+                          aria-label="Delete analysis"
+                          title="Delete Analysis"
+                          style={{
+                            background: 'transparent',
+                            border: '1px solid var(--border)',
+                            borderRadius: 4,
+                            color: 'var(--text-muted)',
+                            padding: '7px 10px',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            transition: 'all 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+                            e.currentTarget.style.color = '#EF4444';
+                            e.currentTarget.style.background = 'rgba(239, 68, 68, 0.08)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.borderColor = 'var(--border)';
+                            e.currentTarget.style.color = 'var(--text-muted)';
+                            e.currentTarget.style.background = 'transparent';
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

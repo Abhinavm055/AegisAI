@@ -27,6 +27,7 @@ export interface AnalysisSummary {
   severity:     string | null;
   createdAt:    string;
   updatedAt:    string;
+  logFiles?:    LogFile[];
 }
 
 export interface AnalysisDetail {
@@ -43,16 +44,19 @@ export interface AnalysisDetail {
 // ─── Phase 1 — Real Log Ingestion Types ──────────────────────────────────
 
 export interface LogFile {
-  id:           string;
-  analysisId?:  string;
-  originalName: string;
-  fileSize:     number;    // bytes
-  logType:      string;    // CSV | JSON | SYSLOG | WINDOWS_EVENT | FIREWALL | GENERIC
-  totalLines:   number;
+  id:            string;
+  analysisId?:   string;
+  fileName?:     string;
+  originalName:  string;
+  fileSize:      number;    // bytes
+  logType:       string;    // CSV | JSON | SYSLOG | WINDOWS_EVENT | FIREWALL | GENERIC
+  totalLines:    number;
   parsedRecords: number;
-  errorCount:   number;
-  status:       'PROCESSING' | 'READY' | 'ERROR';
-  uploadedAt:   string;    // ISO timestamp
+  errorCount:    number;
+  status:        'PROCESSING' | 'READY' | 'ERROR' | string;
+  uploadedAt:    string;    // ISO timestamp
+  threatCount?:  number;
+  threatEvents?: ThreatEvent[];
 }
 
 export interface LogRecord {

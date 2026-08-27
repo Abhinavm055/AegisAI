@@ -375,8 +375,18 @@ export const NewAnalysisPage: React.FC = () => {
             >
               <Upload size={14} /> Upload Another File
             </button>
-            <button className="btn-primary" onClick={() => navigate('/threats')} style={{ fontSize: 13 }}>
-              Investigate Threats <ArrowRight size={14} />
+            <button
+              className="btn-primary"
+              onClick={() => {
+                if (result.file?.id) {
+                  navigate(`/threats?fileId=${result.file.id}`);
+                } else {
+                  navigate('/threats');
+                }
+              }}
+              style={{ fontSize: 13 }}
+            >
+              Open Investigation <ArrowRight size={14} />
             </button>
           </div>
         </div>
